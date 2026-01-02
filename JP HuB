@@ -1,0 +1,1029 @@
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local Lighting = game:GetService("Lighting")
+local CoreGui = game:GetService("CoreGui")
+local TeleportService = game:GetService("TeleportService")
+local Workspace = game:GetService("Workspace")
+
+local LocalPlayer = Players.LocalPlayer
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+
+-- Variables for feature state management
+_G.ESP_Enabled = false
+_G.TimerESP = false
+_G.AntiRagdollActive = false
+_G["R-desync_Active"] = false
+_G["Anti Disco/Bee_Active"] = false
+_G["auto leave (button)_Active"] = false
+_G["anti trap_Active"] = false
+_G["auto destroy turret_Active"] = false
+_G["Jp tp_Active"] = false 
+_G["Friends Toggle_Active"] = false 
+_G["Optimizer_Active"] = false 
+
+-- Cleanup existing UI instances
+if PlayerGui:FindFirstChild("JPS_STABLE_HUB") then PlayerGui.JPS_STABLE_HUB:Destroy() end
+
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "JPS_STABLE_HUB"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.Parent = PlayerGui
+
+-- // DRAG LOGIC (Reusable Function)
+local function MakeDraggable(frame, handle)
+    local dragging, dragStart, startPos, currentInput
+    handle.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true; dragStart = input.Position; startPos = frame.Position; currentInput = input
+        end
+    end)
+    UserInputService.InputChanged:Connect(function(input)
+        if dragging and input == currentInput then
+            local delta = input.Position - dragStart
+            frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+        end
+    end)
+    UserInputService.InputEnded:Connect(function(input) if input == currentInput then dragging = false end end)
+end
+
+-- // MAIN HUB UI CONSTRUCTION
+local MainFrame = Instance.new("Frame", ScreenGui)
+MainFrame.Size = UDim2.new(0, 280, 0, 220)
+MainFrame.Position = UDim2.new(0.5, -140, 0.5, -110)
+MainFrame.BackgroundColor3 = Color3.fromRGB(15, 15, 18)
+Instance.new("UICorner", MainFrame)
+local Stroke = Instance.new("UIStroke", MainFrame)
+Stroke.Thickness = 2; Stroke.Color = Color3.fromRGB(0, 140, 255)
+
+local Header = Instance.new("Frame", MainFrame)
+Header.Size = UDim2.new(1, 0, 0, 40); Header.BackgroundTransparency = 1
+MakeDraggable(MainFrame, Header) -- HUB is draggable
+
+local Title = Instance.new("TextLabel", Header)
+Title.Size = UDim2.new(1, 0, 1, 0); Title.Position = UDim2.new(0, 12, 0, 0); Title.BackgroundTransparency = 1; 
+Title.Text = "JPS HUB"; Title.TextColor3 = Color3.new(1,1,1); 
+Title.TextXAlignment = Enum.TextXAlignment.Left; Title.Font = Enum.Font.SciFi; Title.TextSize = 22
+
+local MinBtn = Instance.new("TextButton", Header)
+MinBtn.Size = UDim2.new(0, 25, 0, 25); MinBtn.Position = UDim2.new(1, -35, 0.5, -12); MinBtn.Text = "−"; MinBtn.BackgroundColor3 = Color3.fromRGB(30,30,35); MinBtn.TextColor3 = Color3.new(1,1,1); Instance.new("UICorner", MinBtn)
+
+local TabBar = Instance.new("ScrollingFrame", MainFrame)
+TabBar.Size = UDim2.new(1, -10, 0, 30); TabBar.Position = UDim2.new(0, 5, 0, 45); TabBar.BackgroundTransparency = 1; TabBar.ScrollBarThickness = 0; TabBar.CanvasSize = UDim2.new(2, 0, 0, 0)
+Instance.new("UIListLayout", TabBar).FillDirection = Enum.FillDirection.Horizontal
+
+local PageContainer = Instance.new("Frame", MainFrame)
+PageContainer.Size = UDim2.new(1, -20, 1, -90); PageContainer.Position = UDim2.new(0.5, -130, 0, 80); PageContainer.BackgroundColor3 = Color3.fromRGB(22, 22, 26); Instance.new("UICorner", PageContainer)
+
+local function CreateTab(name, active)
+    local b = Instance.new("TextButton", TabBar)
+    b.Size = UDim2.new(0, 75, 1, 0); b.Text = name; b.BackgroundColor3 = active and Color3.fromRGB(180, 40, 40) or Color3.fromRGB(30, 30, 35); b.TextColor3 = Color3.new(1,1,1); Instance.new("UICorner", b)
+    local p = Instance.new("ScrollingFrame", PageContainer)
+    p.Size = UDim2.new(1, -10, 1, -10); p.Position = UDim2.new(0, 5, 0, 5); p.BackgroundTransparency = 1; p.Visible = active; p.ScrollBarThickness = 0; Instance.new("UIListLayout", p).Padding = UDim.new(0, 10)
+    b.MouseButton1Click:Connect(function()
+        for _, v in pairs(PageContainer:GetChildren()) do if v:IsA("ScrollingFrame") then v.Visible = false end end
+        for _, v in pairs(TabBar:GetChildren()) do if v:IsA("TextButton") then v.BackgroundColor3 = Color3.fromRGB(30, 30, 35) end end
+        p.Visible = true; b.BackgroundColor3 = Color3.fromRGB(180, 40, 40)
+    end)
+    return p
+end
+
+local MainTab = CreateTab("Main", true)
+local StealerTab = CreateTab("Stealer", false)
+local VisualsTab = CreateTab("Visuals", false)
+local UtilityTab = CreateTab("Utility", false)
+
+-- // BUTTON FACTORY
+local function AddToggleButton(tab, txt, launchFunc, uiName, targetParent)
+    local frame = Instance.new("Frame", tab)
+    frame.Size = UDim2.new(1, 0, 0, 40); frame.BackgroundTransparency = 1
+    local btn = Instance.new("TextButton", frame)
+    btn.Size = UDim2.new(0, 180, 0, 30); btn.Position = UDim2.new(0.5, -90, 0, 5); 
+    
+    local getTarget = function()
+        local parent = targetParent or PlayerGui
+        return parent:FindFirstChild(uiName) or game.CoreGui:FindFirstChild(uiName)
+    end
+
+    local isActive = _G[txt.."_Active"] or (uiName and getTarget())
+    btn.Text = isActive and (uiName and txt..": CLOSE" or txt..": ACTIVE") or txt..": USE"
+    btn.TextColor3 = isActive and (uiName and Color3.fromRGB(255, 50, 50) or Color3.fromRGB(0, 255, 100)) or Color3.fromRGB(0, 140, 255)
+    btn.BackgroundColor3 = Color3.fromRGB(35, 35, 40)
+    Instance.new("UICorner", btn)
+
+    btn.MouseButton1Click:Connect(function()
+        if uiName then
+            -- Handle UI creation/destruction functions
+            launchFunc()
+            local target = getTarget() -- Check state after function call
+            
+            if target then 
+                btn.Text = txt..": CLOSE"; btn.TextColor3 = Color3.fromRGB(255, 50, 50) 
+            else 
+                btn.Text = txt..": USE"; btn.TextColor3 = Color3.fromRGB(0, 140, 255)
+            end
+        else
+            -- Handle simple state toggle functions
+            local active = not _G[txt.."_Active"]
+            _G[txt.."_Active"] = active; launchFunc(active)
+            btn.Text = active and txt..": ACTIVE" or txt..": USE"; 
+            btn.TextColor3 = active and Color3.fromRGB(0, 255, 100) or Color3.fromRGB(0, 140, 255)
+        end
+    end)
+end
+
+-- =============================================
+-- // FEATURE FUNCTIONS
+-- =============================================
+
+-- Jp TP / Listener Code (UPDATED: Made Draggable)
+local JpTpConnection = nil
+local function CloseJpTp()
+    _G["Jp tp_Active"] = false
+    local JPScriptUI = CoreGui:FindFirstChild("JPScriptUI")
+    if JPScriptUI then JPScriptUI:Destroy() end
+    if JpTpConnection and JpTpConnection.Connected then JpTpConnection:Disconnect() end
+    JpTpConnection = nil
+end
+local function LaunchJpTp()
+    _G["Jp tp_Active"] = true
+    CloseJpTp() 
+    local JPScriptUI = Instance.new("ScreenGui"); JPScriptUI.Name = "JPScriptUI"; JPScriptUI.ResetOnSpawn = false; JPScriptUI.Parent = CoreGui
+    local Frame = Instance.new("Frame"); Frame.Size = UDim2.new(0, 340, 0, 120); Frame.Position = UDim2.new(0.5, -170, 0.5, -60); Frame.BackgroundColor3 = Color3.fromRGB(10, 10, 10); Frame.BorderSizePixel = 0; Frame.Parent = JPScriptUI; Frame.Active = true
+    MakeDraggable(Frame, Frame) -- Make draggable
+    Instance.new("UICorner", Frame).CornerRadius = UDim.new(0, 16)
+    local UIStroke = Instance.new("UIStroke", Frame); UIStroke.Color = Color3.fromRGB(0, 140, 255); UIStroke.Thickness = 2; UIStroke.Transparency = 0.2
+    local TextLabel = Instance.new("TextLabel", Frame); TextLabel.Size = UDim2.new(1, 0, 1, 0); TextLabel.BackgroundTransparency = 1
+    TextLabel.Text = "JP SCRIPT\nListening for Steal..."; TextLabel.Font = Enum.Font.GothamBold; TextLabel.TextSize = 18; TextLabel.TextColor3 = Color3.fromRGB(0, 140, 255); TextLabel.TextWrapped = true
+    JpTpConnection = game:GetService("ProximityPromptService").PromptButtonHoldEnded:Connect(function(Prompt, PlayerWhoTriggered)
+        if PlayerWhoTriggered == Players.LocalPlayer then
+            local targetPos = Vector3.new(-363.87, -7.71, 104.71) + Vector3.new(0, 5, 0)
+            Players.LocalPlayer.Character:MoveTo(targetPos)
+        end
+    end)
+end
+local function ToggleJpTp()
+    local target = CoreGui:FindFirstChild("JPScriptUI")
+    if target then CloseJpTp() else LaunchJpTp() end
+end
+
+-- Auto Leave Code (UPDATED: Draggable Logic Added)
+local function LaunchAutoLeave()
+    local uiName = "LeaveGui"
+    local targetParent = CoreGui
+    local existingUI = targetParent:FindFirstChild(uiName)
+    
+    if existingUI then
+        -- Logic to remove the GUI
+        existingUI:Destroy()
+        _G["auto leave (button)_Active"] = false
+    else
+        -- Logic to create the GUI based on your provided code
+        local Players = game:GetService("Players")
+        local UserInputService = game:GetService("UserInputService")
+        local player = Players.LocalPlayer
+        
+        local gui = Instance.new("ScreenGui")
+        gui.Name = uiName
+        gui.ResetOnSpawn = false
+        gui.IgnoreGuiInset = true
+        gui.Parent = targetParent 
+
+        local frame = Instance.new("Frame")
+        frame.AnchorPoint = Vector2.new(0.5, 0.5)
+        frame.Size = UDim2.fromOffset(220, 74)
+        frame.BackgroundColor3 = Color3.fromRGB(10, 10, 12)
+        frame.BorderSizePixel = 0
+        frame.Parent = gui
+
+        local corner = Instance.new("UICorner")
+        corner.CornerRadius = UDim.new(0, 10)
+        corner.Parent = frame
+
+        local stroke = Instance.new("UIStroke")
+        stroke.Thickness = 2
+        stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+        stroke.Color = Color3.fromRGB(0, 200, 255)
+        stroke.Parent = frame
+
+        local strokeGrad = Instance.new("UIGradient")
+        strokeGrad.Rotation = 35
+        strokeGrad.Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, Color3.fromRGB(0, 210, 255)),
+            ColorSequenceKeypoint.new(0.5, Color3.fromRGB(120, 210, 255)),
+            ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 255, 255))
+        })
+        strokeGrad.Parent = stroke
+
+        local btn = Instance.new("TextButton")
+        btn.Size = UDim2.fromScale(1, 1)
+        btn.Position = UDim2.fromScale(0, 0)
+        btn.BackgroundColor3 = Color3.fromRGB(22, 24, 30)
+        btn.BorderSizePixel = 0
+        btn.Text = "Disconnect"
+        btn.Font = Enum.Font.GothamBold
+        btn.TextSize = 18
+        btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+        btn.AutoButtonColor = false
+        btn.Parent = frame
+
+        local btnCorner = Instance.new("UICorner")
+        btnCorner.CornerRadius = UDim.new(0, 10)
+        btnCorner.Parent = btn
+
+        local btnGrad = Instance.new("UIGradient")
+        btnGrad.Rotation = 0
+        btnGrad.Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, Color3.fromRGB(0, 190, 255)),
+            ColorSequenceKeypoint.new(0.6, Color3.fromRGB(150, 220, 255)),
+            ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 255, 255))
+        })
+        btnGrad.Parent = btn
+
+        -- Position logic
+        local function setPos()
+            if UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled then
+                frame.AnchorPoint = Vector2.new(1, 1)
+                frame.Position = UDim2.new(1, -18, 1, -230)
+            else
+                frame.AnchorPoint = Vector2.new(0.5, 0.5)
+                frame.Position = UDim2.fromScale(0.5, 0.5)
+            end
+        end
+
+        setPos()
+        UserInputService:GetPropertyChangedSignal("TouchEnabled"):Connect(setPos)
+        UserInputService:GetPropertyChangedSignal("KeyboardEnabled"):Connect(setPos)
+
+        -- Drag logic (COPIED FROM YOUR FRIENDSTOGGLE EXAMPLE)
+        local dragging = false
+        local dragStart = nil
+        local startPos = nil
+
+        local function updateInput(input)
+            if dragging then
+                local delta = input.Position - dragStart
+                frame.Position = UDim2.new(
+                    startPos.X.Scale,
+                    startPos.X.Offset + delta.X,
+                    startPos.Y.Scale,
+                    startPos.Y.Offset + delta.Y
+                )
+            end
+        end
+
+        frame.InputBegan:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                dragging = true
+                dragStart = input.Position
+                startPos = frame.Position
+            end
+        end)
+
+        frame.InputEnded:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                dragging = false
+            end
+        end)
+
+        UserInputService.InputChanged:Connect(function(input)
+            if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+                updateInput(input)
+            end
+        end)
+        
+        -- Kick logic
+        local function kickNow()
+            pcall(function()
+                player:Kick("Successfully Disconnected")
+            end)
+        end
+
+        btn.MouseButton1Click:Connect(kickNow)
+        btn.Activated:Connect(kickNow)
+        
+        _G["auto leave (button)_Active"] = true
+    end
+end
+
+
+-- R-Desync
+local function LaunchRDesync(state)
+    _G["R-desync_Active"] = state 
+    if not state then return end
+    pcall(function() local s = setfflag or set_fflag if s then s("NextGenReplicatorEnabledWrite4","false") task.wait(0.05) s("NextGenReplicatorEnabledWrite4","true") end end)
+    if LocalPlayer.Character then LocalPlayer.Character:Destroy() end
+    task.wait(0.5) LocalPlayer:LoadCharacter()
+end
+
+-- FPS Devourer (UPDATED: Made Draggable)
+local function LaunchFPSDevoured()
+    local uiName = "JpDevourerUI"
+    local existingUI = game.CoreGui:FindFirstChild(uiName)
+    
+    if existingUI then
+        existingUI:Destroy()
+        Lighting.GlobalShadows = true -- Revert setting
+        for _, desc in ipairs(workspace:GetDescendants()) do if desc:IsA("ParticleEmitter") then desc.Enabled = true end end
+    else
+        Lighting.GlobalShadows = false
+        for _, desc in ipairs(workspace:GetDescendants()) do if desc:IsA("ParticleEmitter") then desc.Enabled = false end end
+        local SGui = Instance.new("ScreenGui", game.CoreGui); SGui.Name = uiName
+        local MF = Instance.new("Frame", SGui); MF.Size = UDim2.new(0, 240, 0, 120); MF.Position = UDim2.new(0.5, -120, 0.5, -60); MF.BackgroundColor3 = Color3.fromRGB(10, 10, 10); Instance.new("UICorner", MF).CornerRadius = UDim.new(0, 12); MF.Active = true
+        MakeDraggable(MF, MF) -- Make draggable
+        local TL = Instance.new("TextLabel", MF); TL.Size = UDim2.new(1, -20, 0, 30); TL.Position = UDim2.new(0, 10, 0, 5); TL.BackgroundTransparency = 1; TL.Text = "Jp devoured"; TL.Font = Enum.Font.GothamBlack; TL.TextSize = 18; TL.TextColor3 = Color3.new(1, 1, 1)
+        local AB = Instance.new("TextButton", MF); AB.Size = UDim2.new(1, -30, 0, 45); AB.Position = UDim2.new(0, 15, 0, 55); AB.BackgroundColor3 = Color3.fromRGB(25, 25, 25); AB.Text = "FPS Devour (need auras)"; AB.Font = Enum.Font.GothamBold; AB.TextSize = 13; AB.TextColor3 = Color3.new(1, 1, 1); Instance.new("UICorner", AB).CornerRadius = UDim.new(0, 10)
+        AB.MouseButton1Click:Connect(function() AB.Text = "WORKING..."; local Q = LocalPlayer.Backpack:FindFirstChild("Quantum Cloner"); if Q then LocalPlayer.Character.Humanoid:EquipTool(Q); task.wait(0.1); Q:Activate() end; task.delay(0.5, function() AB.Text = "FPS Devour (need auras)" end) end)
+    end
+end
+
+-- AP Spammer
+local function LaunchAPSpammer()
+    local uiName = "xd_spam_gui"
+    local existingUI = ScreenGui:FindFirstChild(uiName)
+    
+    if existingUI then
+        existingUI:Destroy()
+    else
+        local Root = Instance.new("Frame", ScreenGui); Root.Name = uiName; Root.Size = UDim2.fromOffset(220, 250); Root.Position = UDim2.fromOffset(50, 50); Root.BackgroundColor3 = Color3.fromRGB(15, 15, 18); Instance.new("UICorner", Root); MakeDraggable(Root, Root)
+        local List = Instance.new("ScrollingFrame", Root); List.Size = UDim2.new(1, -10, 1, -10); List.Position = UDim2.new(0, 5, 0, 5); List.BackgroundTransparency = 1; List.ScrollBarThickness = 0; Instance.new("UIListLayout", List).Padding = UDim.new(0, 5)
+        for _,p in ipairs(Players:GetPlayers()) do if p ~= LocalPlayer then
+            local b = Instance.new("TextButton", List); b.Size = UDim2.new(1, 0, 0, 30); b.Text = p.Name; b.BackgroundColor3 = Color3.fromRGB(30,30,35); b.TextColor3 = Color3.new(1,1,1); Instance.new("UICorner", b)
+            b.MouseButton1Click:Connect(function() for _,c in ipairs({"rocket","balloon","inverse","tiny"}) do pcall(function() ReplicatedStorage.Packages.Net["RE/AdminPanelService/ExecuteCommand"]:FireServer(p,c) end) end end)
+        end end
+    end
+end
+
+-- Booster UI (UPDATED: Already draggable via MakeDraggable)
+local function LaunchBooster()
+    local uiName = "JpBoostFrame"
+    local existingUI = ScreenGui:FindFirstChild(uiName)
+
+    if existingUI then
+        existingUI:Destroy()
+    else
+        local BF = Instance.new("Frame", ScreenGui)
+        BF.Name = uiName
+        BF.Size = UDim2.new(0, 200, 0, 100) 
+        BF.Position = UDim2.new(0.7, 0, 0.4, 0)
+        BF.BackgroundColor3 = Color3.fromRGB(15, 15, 18)
+        
+        Instance.new("UICorner", BF)
+        local Stroke = Instance.new("UIStroke", BF)
+        Stroke.Thickness = 2
+        Stroke.Color = Color3.fromRGB(0, 180, 255) 
+        Stroke.Transparency = 0.2
+        
+        MakeDraggable(BF, BF)
+
+        local TitleLabel = Instance.new("TextLabel", BF)
+        TitleLabel.Size = UDim2.new(1, 0, 0, 30)
+        TitleLabel.Position = UDim2.new(0, 0, 0, 0)
+        TitleLabel.Text = "JP Booster" 
+        TitleLabel.TextColor3 = Color3.fromRGB(0, 180, 255)
+        TitleLabel.BackgroundTransparency = 1
+        TitleLabel.Font = Enum.Font.GothamBold
+        TitleLabel.TextSize = 18
+
+        local sIn = Instance.new("TextBox", BF)
+        sIn.Size = UDim2.new(0, 100, 0, 30)
+        sIn.Position = UDim2.new(0.5, -50, 0, 40) 
+        sIn.Text = "22.5"
+        sIn.PlaceholderText = "Speed"
+        sIn.BackgroundColor3 = Color3.fromRGB(30,30,35)
+        sIn.TextColor3 = Color3.new(1,1,1)
+        sIn.TextSize = 14
+        Instance.new("UICorner", sIn)
+        
+        local tog = Instance.new("TextButton", BF)
+        tog.Size = UDim2.new(0, 100, 0, 20)
+        tog.Position = UDim2.new(0.5, -50, 0, 75) 
+        tog.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
+        tog.Text = "OFF"
+        tog.TextColor3 = Color3.new(1,1,1)
+        Instance.new("UICorner", tog)
+
+        local bActive = false
+        tog.MouseButton1Click:Connect(function() 
+            bActive = not bActive
+            tog.BackgroundColor3 = bActive and Color3.fromRGB(50, 200, 50) or Color3.fromRGB(200, 50, 50)
+            tog.Text = bActive and "ON" or "OFF"
+        end)
+        
+        RunService.Stepped:Connect(function()
+            if ScreenGui:FindFirstChild(uiName) and bActive and LocalPlayer.Character then
+                local root = LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+                local hum = LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+                if root and hum and hum.MoveDirection.Magnitude > 0 then
+                    root.Velocity = Vector3.new(hum.MoveDirection.X * (tonumber(sIn.Text) or 22.5), root.Velocity.Y, hum.MoveDirection.Z * (tonumber(sIn.Text) or 22.5))
+                end
+            end
+        end)
+    end
+end
+
+-- Player ESP
+local function CreateESP(player)
+    if player == LocalPlayer then return end
+    local function SetupCharacter(char)
+        local root = char:WaitForChild("HumanoidRootPart", 10)
+        if not root then return end
+        local billing = Instance.new("BillboardGui", root); billing.Size = UDim2.new(0, 200, 0, 50); billing.Adornee = root; billing.AlwaysOnTop = true; billing.StudsOffset = Vector3.new(0, 3, 0); billing.Enabled = _G.ESP_Enabled
+        local textLabel = Instance.new("TextLabel", billing); textLabel.Size = UDim2.new(1, 0, 1, 0); textLabel.BackgroundTransparency = 1; textLabel.TextStrokeTransparency = 0; textLabel.Font = Enum.Font.SourceSansBold; textLabel.TextSize = 16
+        local highlight = Instance.new("Highlight", char); highlight.Adornee = char; highlight.FillTransparency = 0.6; highlight.OutlineTransparency = 0; highlight.Enabled = _G.ESP_Enabled
+        local connection
+        connection = RunService.RenderStepped:Connect(function()
+            if not char:IsDescendantOf(workspace) or not root.Parent then connection:Disconnect(); billing:Destroy(); highlight:Destroy(); return end
+            billing.Enabled = _G.ESP_Enabled; highlight.Enabled = _G.ESP_Enabled
+            if _G.ESP_Enabled then
+                local myChar = LocalPlayer.Character
+                local myPos = myChar and myChar:GetPivot().Position or Vector3.new(0,0,0)
+                local dist = (root.Position - myPos).Magnitude
+                local color = (player.Team and LocalPlayer.Team and player.Team == LocalPlayer.Team) and Color3.new(0, 1, 0) or Color3.new(1, 0, 0)
+                textLabel.TextColor3 = color; highlight.OutlineColor = color; highlight.FillColor = color
+                textLabel.Text = string.format("%s\n[%.0f studs]", player.Name, dist)
+            end
+        end)
+    end
+    player.CharacterAdded:Connect(SetupCharacter)
+    if player.Character then SetupCharacter(player.Character) end
+end
+local function LaunchESP(state)
+    _G.ESP_Enabled = state
+end
+for _, player in ipairs(Players:GetPlayers()) do CreateESP(player) end
+Players.PlayerAdded:Connect(CreateESP)
+
+-- Timer ESP
+local function LaunchTimerESP(state)
+    _G.TimerESP = state
+    task.spawn(function()
+        while _G.TimerESP do
+            for _, plot in ipairs(workspace.Plots:GetChildren()) do
+                local mult = plot:FindFirstChild("Multiplier", true)
+                if mult and not plot:FindFirstChild("JPS_TIMER_PART") then
+                    local tp = Instance.new("Part", plot); tp.Name = "JPS_TIMER_PART"; tp.Size = Vector3.new(1,1,1); tp.Anchored = true; tp.Transparency = 1; tp.CFrame = mult.CFrame + Vector3.new(0, 6, 0)
+                    local bg = Instance.new("BillboardGui", tp); bg.Size = UDim2.new(0, 100, 0, 50); bg.AlwaysOnTop = true
+                    local tl = Instance.new("TextLabel", bg); tl.Size = UDim2.new(1, 0, 1, 0); tl.BackgroundTransparency = 1; tl.TextColor3 = Color3.new(1,1,1); tl.Font = Enum.Font.GothamBold; tl.TextSize = 18; tl.Name = "D"
+                end
+                local d = plot:FindFirstChild("JPS_TIMER_PART") and plot.JPS_TIMER_PART:FindFirstChild("D", true)
+                local rt = plot:FindFirstChild("RemainingTime", true)
+                if d and rt then d.Text = (rt.Text == "" or rt.Text == "0") and "READY" or rt.Text; d.TextColor3 = (d.Text == "READY") and Color3.new(0,1,0) or Color3.new(1,1,1) end
+            end
+            task.wait(1)
+        end
+        for _, v in pairs(workspace.Plots:GetChildren()) do 
+            local part = v:FindFirstChild("JPS_TIMER_PART")
+            if part then part:Destroy() end
+        end
+    end)
+end
+
+-- Anti Disco/Bee
+local FOV_MANAGER = { activeCount = 0, conn = nil, forcedFOV = 70 }
+function FOV_MANAGER:Start() if self.conn then return end; self.conn = RunService.RenderStepped:Connect(function() local cam = workspace.CurrentCamera; if cam and cam.FieldOfView ~= self.forcedFOV then cam.FieldOfView = self.forcedFOV end end) end
+function FOV_MANAGER:Stop() if self.conn then self.conn:Disconnect(); self.conn = nil end end
+function FOV_MANAGER:Push() self.activeCount += 1; self:Start() end
+function FOV_MANAGER:Pop() if self.activeCount > 0 then self.activeCount -= 1 end; if self.activeCount == 0 then self:Stop() end end
+local antiBeeDiscoConnections = {}
+local originalMoveFunction = nil
+local controlsProtected = false
+local BAD_LIGHTING_NAMES = { Blue = true, DiscoEffect = true, BeeBlur = true, ColorCorrection = true }
+local function LaunchAntiBee(state)
+    _G["Anti Disco/Bee_Active"] = state 
+    if state then
+        for _, inst in ipairs(Lighting:GetDescendants()) do if BAD_LIGHTING_NAMES[inst.Name] then pcall(function() inst:Destroy() end) end end
+        table.insert(antiBeeDiscoConnections, Lighting.DescendantAdded:Connect(function(obj) if BAD_LIGHTING_NAMES[obj.Name] then pcall(function() obj:Destroy() end) end end))
+        pcall(function() local Controls = require(LocalPlayer.PlayerScripts:WaitForChild("PlayerModule")):GetControls(); if not originalMoveFunction then originalMoveFunction = Controls.moveFunction end; local function protectedMove(self, mv, rel) if originalMoveFunction then originalMoveFunction(self, mv, rel) end end; table.insert(antiBeeDiscoConnections, RunService.Heartbeat:Connect(function() if Controls.moveFunction ~= protectedMove then Controls.moveFunction = protectedMove end end)); Controls.moveFunction = protectedMove; controlsProtected = true end)
+        table.insert(antiBeeDiscoConnections, RunService.Heartbeat:Connect(function() pcall(function() local beeScript = LocalPlayer.PlayerScripts:FindFirstChild("Bee", true); if beeScript and beeScript:FindFirstChild("Buzzing") then beeScript.Buzzing.Volume = 0 end end) end))
+        FOV_MANAGER:Push()
+    else
+        for _, c in ipairs(antiBeeDiscoConnections) do c:Disconnect() end
+        antiBeeDiscoConnections = {}
+        if controlsProtected then pcall(function() local Controls = require(LocalPlayer.PlayerScripts.PlayerModule):GetControls(); Controls.moveFunction = originalMoveFunction end); controlsProtected = false end
+        FOV_MANAGER:Pop()
+    end
+end
+
+-- Optimizer (Anti-Devourer/Lag)
+local antiLagConnections = {}
+local cleanedCharacters = {} 
+
+local function destroyAllVisuals(character)
+    if not character or not _G["Optimizer_Active"] then return end
+    
+    pcall(function()
+        for _, child in ipairs(character:GetChildren()) do
+            if child:IsA("Accessory") or child:IsA("Hat") or 
+               child:IsA("Shirt") or child:IsA("Pants") or 
+               child:IsA("ShirtGraphic") or child:IsA("BodyColors") or
+               child:IsA("CharacterMesh") then
+                child:Destroy()
+            end
+        end
+        
+        for _, child in ipairs(character:GetDescendants()) do
+            if child:IsA("ParticleEmitter") or child:IsA("Trail") or child:IsA("Beam") or
+               child:IsA("PointLight") or child:IsA("SpotLight") or child:IsA("SurfaceLight") or
+               child:IsA("Fire") or child:IsA("Smoke") or child:IsA("Sparkles") or
+               child:IsA("Highlight") then
+                child:Destroy()
+            end
+            
+            if child:IsA("Decal") or child:IsA("Texture") then
+                if not (child.Name == "face" and child.Parent and child.Parent.Name == "Head") then
+                    child:Destroy()
+                end
+            end
+            
+            if child:IsA("BasePart") then
+                local mesh = child:FindFirstChildOfClass("SpecialMesh")
+                if mesh then
+                    mesh:Destroy()
+                end
+            end
+        end
+    end)
+end
+
+local function destroyBackpackVisuals(player)
+    if not _G["Optimizer_Active"] then return end
+    
+    pcall(function()
+        local backpack = player:FindFirstChild("Backpack")
+        if backpack then
+            for _, tool in ipairs(backpack:GetChildren()) do
+                if tool:IsA("Tool") then
+                    for _, desc in ipairs(tool:GetDescendants()) do
+                        if desc:IsA("ParticleEmitter") or desc:IsA("Trail") or desc:IsA("Beam") or
+                           desc:IsA("SpecialMesh") or desc:IsA("PointLight") or desc:IsA("SpotLight") or
+                           desc:IsA("Fire") or desc:IsA("Smoke") or desc:IsA("Sparkles") then
+                            desc:Destroy()
+                        end
+                    end
+                end
+            end
+        end
+    end)
+end
+
+local function antiLagCleanPlayer(player)
+    if not player or player == LocalPlayer then return end 
+    if not _G["Optimizer_Active"] then return end
+    
+    if player.Character then
+        destroyAllVisuals(player.Character)
+        cleanedCharacters[player.Character] = true
+    end
+    destroyBackpackVisuals(player)
+end
+
+local function antiLagDisconnectAll()
+    for _, conn in ipairs(antiLagConnections) do
+        if typeof(conn) == "RBXScriptConnection" and conn.Connected then
+            conn:Disconnect()
+        end
+    end
+    antiLagConnections = {}
+    cleanedCharacters = {}
+end
+
+local function LaunchOptimizer(state)
+    _G["Optimizer_Active"] = state
+    
+    if state then
+        antiLagDisconnectAll() 
+        
+        for _, plr in ipairs(Players:GetPlayers()) do
+            antiLagCleanPlayer(plr)
+        end
+        
+        local playerAddedConn = Players.PlayerAdded:Connect(function(plr)
+            local charAddedConn = plr.CharacterAdded:Connect(function(char)
+                task.wait(0.5) 
+                antiLagCleanPlayer(plr)
+                
+                local childAddedConn = char.ChildAdded:Connect(function(child)
+                    if not _G["Optimizer_Active"] then childAddedConn:Disconnect(); return end
+                    task.wait(0.1)
+                    
+                    if child:IsA("Accessory") or child:IsA("Hat") or child:IsA("Shirt") or 
+                       child:IsA("Pants") or child:IsA("ShirtGraphic") or child:IsA("Tool") then
+                        antiLagCleanPlayer(plr)
+                    end
+                end)
+                table.insert(antiLagConnections, childAddedConn)
+            end)
+            table.insert(antiLagConnections, charAddedConn)
+
+            if plr.Backpack then
+                local backpackConn = plr.Backpack.ChildAdded:Connect(function()
+                    if _G["Optimizer_Active"] then
+                        task.wait(0.1)
+                        destroyBackpackVisuals(plr)
+                    end
+                end)
+                table.insert(antiLagConnections, backpackConn)
+            end
+        end)
+        table.insert(antiLagConnections, playerAddedConn)
+        
+        local periodicTask = task.spawn(function()
+            while _G["Optimizer_Active"] do
+                task.wait(3) 
+                for _, plr in ipairs(Players:GetPlayers()) do
+                    if plr.Character and not cleanedCharacters[plr.Character] then
+                        antiLagCleanPlayer(plr)
+                    end
+                end
+            end
+        end)
+        table.insert(antiLagConnections, periodicTask)
+        
+        print("Optimized Anti-Lag Enabled: External visuals and effects are being cleaned.")
+    else
+        antiLagDisconnectAll()
+        print("Anti-Lag Disabled: External visuals and effects will now load normally.")
+    end
+end
+
+-- Friends Toggle (Draggable)
+local function LaunchFriendUI()
+    local uiName = "FriendToggleGui"
+    local targetParent = CoreGui
+    local existingUI = targetParent:FindFirstChild(uiName)
+
+    if existingUI then
+        -- Logic to remove the GUI
+        existingUI:Destroy()
+        _G["Friends Toggle_Active"] = false
+    else
+        -- Logic to create the GUI based on your provided code
+        local Players = game:GetService("Players")
+        local UserInputService = game:GetService("UserInputService")
+        local player = Players.LocalPlayer
+
+        local gui = Instance.new("ScreenGui")
+        gui.Name = uiName
+        gui.ResetOnSpawn = false
+        gui.IgnoreGuiInset = true
+        gui.Parent = targetParent
+
+        local frame = Instance.new("Frame")
+        frame.AnchorPoint = Vector2.new(0.5, 0.5)
+        frame.Size = UDim2.fromOffset(220, 74)
+        frame.BackgroundColor3 = Color3.fromRGB(10, 10, 12)
+        frame.BorderSizePixel = 0
+        frame.Parent = gui
+
+        local corner = Instance.new("UICorner")
+        corner.CornerRadius = UDim.new(0, 10)
+        corner.Parent = frame
+
+        local stroke = Instance.new("UIStroke")
+        stroke.Thickness = 2
+        stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+        stroke.Color = Color3.fromRGB(0, 200, 255)
+        stroke.Parent = frame
+
+        local strokeGrad = Instance.new("UIGradient")
+        strokeGrad.Rotation = 35
+        strokeGrad.Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, Color3.fromRGB(0, 210, 255)),
+            ColorSequenceKeypoint.new(0.5, Color3.fromRGB(120, 210, 255)),
+            ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 255, 255))
+        })
+        strokeGrad.Parent = stroke
+
+        local btn = Instance.new("TextButton")
+        btn.Size = UDim2.fromScale(1, 1)
+        btn.Position = UDim2.fromScale(0, 0)
+        btn.BackgroundColor3 = Color3.fromRGB(22, 24, 30)
+        btn.BorderSizePixel = 0
+        btn.Text = "Toggle Friends"
+        btn.Font = Enum.Font.GothamBold
+        btn.TextSize = 18
+        btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+        btn.AutoButtonColor = false
+        btn.Parent = frame
+
+        local btnCorner = Instance.new("UICorner")
+        btnCorner.CornerRadius = UDim.new(0, 10)
+        btnCorner.Parent = btn
+
+        local btnGrad = Instance.new("UIGradient")
+        btnGrad.Rotation = 0
+        btnGrad.Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, Color3.fromRGB(0, 190, 255)),
+            ColorSequenceKeypoint.new(0.6, Color3.fromRGB(150, 220, 255)),
+            ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 255, 255))
+        })
+        btnGrad.Parent = btn
+
+        local function setPos()
+            if UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled then
+                frame.AnchorPoint = Vector2.new(1, 1)
+                frame.Position = UDim2.new(1, -18, 1, -314) 
+            else
+                frame.AnchorPoint = Vector2.new(0.5, 0.5)
+                frame.Position = UDim2.fromScale(0.5, 0.45) 
+            end
+        end
+
+        setPos()
+        UserInputService:GetPropertyChangedSignal("TouchEnabled"):Connect(setPos)
+        UserInputService:GetPropertyChangedSignal("KeyboardEnabled"):Connect(setPos)
+
+        -- Drag logic (KEPT AS REQUESTED)
+        local dragging = false
+        local dragStart = nil
+        local startPos = nil
+
+        local function updateInput(input)
+            if dragging then
+                local delta = input.Position - dragStart
+                frame.Position = UDim2.new(
+                    startPos.X.Scale,
+                    startPos.X.Offset + delta.X,
+                    startPos.Y.Scale,
+                    startPos.Y.Offset + delta.Y
+                )
+            end
+        end
+
+        frame.InputBegan:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                dragging = true
+                dragStart = input.Position
+                startPos = frame.Position
+            end
+        end)
+
+        frame.InputEnded:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                dragging = false
+            end
+        end)
+
+        UserInputService.InputChanged:Connect(function(input)
+            if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+                updateInput(input)
+            end
+        end)
+        
+        -- Toggle Logic
+        local function toggleFriends()
+            game:GetService("ReplicatedStorage"):WaitForChild("Packages"):WaitForChild("Net"):WaitForChild("RE/PlotService/ToggleFriends"):FireServer()
+        end
+
+        btn.MouseButton1Click:Connect(toggleFriends)
+        btn.Activated:Connect(toggleFriends)
+        
+        _G["Friends Toggle_Active"] = true
+    end
+end
+
+-- Anti Ragdoll
+local antiKBConnection
+local function LaunchAntiRagdoll(state)
+    _G.AntiRagdollActive = state
+    if state then
+        antiKBConnection = RunService.Heartbeat:Connect(function()
+            if _G.AntiRagdollActive and LocalPlayer.Character then
+                local hum = LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+                local root = LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+                if hum and root then
+                    hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
+                    hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
+                    hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+                    
+                    if hum.MoveDirection.Magnitude == 0 then
+                        root.AssemblyLinearVelocity = Vector3.new(0, root.AssemblyLinearVelocity.Y, 0)
+                    end
+                end
+            end
+        end)
+    else
+        if antiKBConnection then antiKBConnection:Disconnect() end
+    end
+end
+
+-- Anti Trap Logic
+local BARRIER_OFFSET = 3  
+local antiTrapConnections = {}
+local processedTraps = {}
+
+local function cleanupTraps()
+    for _, obj in pairs(Workspace:GetDescendants()) do
+        if obj.Name == "TrapBarrier" then
+            obj:Destroy()
+        end
+    end
+    processedTraps = {}
+end
+
+local function isTrapPlaced(trapModel)
+    local primaryPart = trapModel.PrimaryPart or trapModel:FindFirstChildWhichIsA("BasePart")
+    if primaryPart and primaryPart.Anchored then return true end
+    for _, part in pairs(trapModel:GetDescendants()) do
+        if part:IsA("BasePart") and part.Anchored then return true end
+    end
+    local parent = trapModel.Parent
+    if parent == Workspace then
+        for _, player in pairs(Players:GetPlayers()) do
+            if player.Character then
+                local distance = (trapModel:GetPivot().Position - player.Character:GetPivot().Position).Magnitude
+                if distance < 10 then return false end
+            end
+        end
+        return true
+    end
+    return false
+end
+
+local function createTrapBarrier(trapModel)
+    if processedTraps[trapModel] or not _G.anti_trap_Active then return end
+    task.wait(0.1) 
+    if not isTrapPlaced(trapModel) then return end
+    processedTraps[trapModel] = true
+    local primaryPart = trapModel.PrimaryPart or trapModel:FindFirstChildWhichIsA("BasePart")
+    if not primaryPart then return end
+    local cf, size = trapModel:GetBoundingBox()
+    local barrier = Instance.new("Part"); barrier.Name = "TrapBarrier"; barrier.Size = size + Vector3.new(BARRIER_OFFSET * 2, size.Y, BARRIER_OFFSET * 2); barrier.CFrame = cf; barrier.Anchored = true; barrier.CanCollide = true; barrier.Transparency = 0.8; barrier.Material = Enum.Material.ForceField; barrier.Color = Color3.fromRGB(0, 255, 0); barrier.Parent = Workspace; barrier.CanQuery = false; barrier.CanTouch = false
+    local highlight = Instance.new("Highlight"); highlight.Adornee = barrier; highlight.FillColor = Color3.fromRGB(0, 255, 0); highlight.OutlineColor = Color3.fromRGB(0, 255, 0); highlight.FillTransparency = 0.9; highlight.OutlineTransparency = 0.3; highlight.Parent = barrier
+    for _, part in pairs(trapModel:GetDescendants()) do
+        if part:IsA("BasePart") and part ~= barrier then part.CanCollide = false; part.CanTouch = false; part.Transparency = 1 end
+        if part:IsA("TouchTransmitter") then part:Destroy() end
+        if part:IsA("Script") or part:IsA("LocalScript") then part:Destroy() end
+    end
+    local ancestryConn = trapModel.AncestryChanged:Connect(function(_, parent)
+        if not parent then processedTraps[trapModel] = nil; if barrier and barrier.Parent then barrier:Destroy() end end
+    end)
+    table.insert(antiTrapConnections, ancestryConn)
+end
+
+local function LaunchAntiTrap(state)
+    _G.anti_trap_Active = state
+    if state then
+        task.spawn(function() 
+            task.wait(0.5)
+            for _, obj in pairs(Workspace:GetDescendants()) do 
+                if obj:IsA("Model") and (obj.Name == "Trap" or obj.Name:lower():find("trap")) then 
+                    if isTrapPlaced(obj) then 
+                        createTrapBarrier(obj) 
+                    end 
+                end 
+            end 
+        end)
+        local descAddedConn = Workspace.DescendantAdded:Connect(function(obj)
+            if not _G.anti_trap_Active then return end
+            if obj:IsA("Model") and (obj.Name == "Trap" or obj.Name:lower():find("trap")) then 
+                task.spawn(function() 
+                    task.wait(0.5)
+                    if obj.Parent and isTrapPlaced(obj) then 
+                        createTrapBarrier(obj) 
+                    end 
+                end) 
+            end
+        end)
+        table.insert(antiTrapConnections, descAddedConn)
+    else
+        for _, conn in ipairs(antiTrapConnections) do if conn and conn.Connected then conn:Disconnect() end end
+        antiTrapConnections = {}
+        cleanupTraps()
+    end
+end
+
+-- Auto Destroy Turret Logic
+local lp = LocalPlayer
+local sentryEnabled = false
+local sentryConn = nil
+
+local function startSentryWatch()
+    if sentryConn and sentryConn.Connected then sentryConn:Disconnect() end
+    
+    sentryConn = workspace.DescendantAdded:Connect(function(desc)
+        if not sentryEnabled then return end
+        if not desc:IsA("Model") and not desc:IsA("BasePart") then return end
+        if not string.find(desc.Name:lower(), "sentry") then return end
+
+        local char = lp.Character
+        if not char or not char:FindFirstChild("HumanoidRootPart") then return end
+        
+        local hrp = char.HumanoidRootPart
+        
+        local playerOwnsSentry = false
+        for _, playerObj in pairs(Players:GetPlayers()) do
+            if playerObj.Character and desc:IsDescendantOf(playerObj.Character) then
+                if playerObj == lp then
+                    playerOwnsSentry = true
+                end
+                break
+            end
+        end
+        
+        if playerOwnsSentry then return end
+
+        task.wait(4.1)
+
+        if not desc.Parent or not sentryEnabled then return end
+
+        local backpack = lp.Backpack
+        local batTool = backpack:FindFirstChild("Bat") or char:FindFirstChild("Bat")
+        if not batTool then
+            for _, obj in ipairs(workspace:GetDescendants()) do
+                if obj:IsA("Tool") and obj.Name == "Bat" and obj.Parent == workspace then
+                    batTool = obj
+                    obj.Parent = backpack
+                    break
+                end
+            end
+        end
+
+        if not batTool then
+            return
+        end
+
+        local humanoid = char:FindFirstChildOfClass("Humanoid")
+        if batTool.Parent == backpack and humanoid then
+            humanoid:EquipTool(batTool)
+            task.wait(0.25)
+        end
+
+        local lookDir = hrp.CFrame.LookVector
+        local spawnOffset = lookDir * 3.5 + Vector3.new(0, 1.2, 0)
+        if desc:IsA("Model") and desc.PrimaryPart then
+            desc:SetPrimaryPartCFrame(hrp.CFrame + spawnOffset)
+        elseif desc:IsA("BasePart") then
+            desc.CFrame = hrp.CFrame + spawnOffset
+        end
+
+        if batTool.Parent == char and desc.Parent then
+            batTool:Activate()
+        end
+
+        local maxHits = 5
+        local hitCount = 0
+        while batTool.Parent == char and desc.Parent and sentryEnabled and hitCount < maxHits do
+            task.wait(0.12)
+            if desc.Parent then
+                batTool:Activate()
+                hitCount += 1
+            else
+                break
+            end
+        end
+
+        task.wait(0.1)
+        if batTool.Parent == char then
+            batTool.Parent = backpack
+        end
+    end)
+end
+
+local function stopSentryWatch()
+    sentryEnabled = false
+    if sentryConn and sentryConn.Connected then
+        sentryConn:Disconnect()
+        sentryConn = nil
+    end
+end
+
+local function LaunchAutoDestroySentry(state)
+    sentryEnabled = state
+    _G["auto destroy turret_Active"] = state 
+    if state then
+        startSentryWatch()
+    else
+        stopSentryWatch()
+    end
+end
+-- =============================================
+-- // INITIALIZE BUTTONS
+-- =============================================
+AddToggleButton(MainTab, "Jp tp", ToggleJpTp, "JPScriptUI", CoreGui) 
+AddToggleButton(MainTab, "R-desync", LaunchRDesync, nil)
+AddToggleButton(MainTab, "fps devoured", LaunchFPSDevoured, "JpDevourerUI", CoreGui)
+AddToggleButton(MainTab, "AP Spammer", LaunchAPSpammer, "xd_spam_gui", ScreenGui)
+AddToggleButton(StealerTab, "Booster-UI", LaunchBooster, "JpBoostFrame", ScreenGui)
+AddToggleButton(VisualsTab, "Player ESP", LaunchESP, nil) 
+AddToggleButton(VisualsTab, "Timer ESP", LaunchTimerESP, nil)
+AddToggleButton(VisualsTab, "Anti Disco/Bee", LaunchAntiBee, nil)
+AddToggleButton(VisualsTab, "Optimizer", LaunchOptimizer, nil) 
+AddToggleButton(UtilityTab, "Friends Toggle", LaunchFriendUI, "FriendToggleGui", CoreGui) 
+AddToggleButton(UtilityTab, "Anti Ragdoll", LaunchAntiRagdoll, nil)
+AddToggleButton(UtilityTab, "auto leave (button)", LaunchAutoLeave, "LeaveGui", CoreGui) 
+AddToggleButton(UtilityTab, "anti trap", LaunchAntiTrap, nil)
+AddToggleButton(UtilityTab, "auto destroy turret", LaunchAutoDestroySentry, nil) 
+
+-- // MINIMIZE
+local minimized = false
+MinBtn.MouseButton1Click:Connect(function()
+    minimized = not minimized; MinBtn.Text = minimized and "+" or "−"
+    TabBar.Visible = not minimized; PageContainer.Visible = not minimized
+    local ts = minimized and UDim2.new(0, 280, 0, 40) or UDim2.new(0, 280, 0, 220)
+    TweenService:Create(MainFrame, TweenInfo.new(0.3), {Size = ts}):Play()
+end)
+
+print("JPS STABLE HUB: All persistent UIs are now draggable.")
